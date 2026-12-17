@@ -1,3 +1,6 @@
+import 'bodyweight.dart';
+import 'package:clock/clock.dart';
+import 'rest.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -39,8 +42,9 @@ class MyApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'My Lifts',
     theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: royalBlue)
-          .copyWith(primary: royalBlue, surface: paper, onSurface: ink),
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: royalBlue,
+      ).copyWith(primary: royalBlue, surface: paper, onSurface: ink),
       scaffoldBackgroundColor: paper,
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -72,11 +76,70 @@ class WorkoutPage extends StatefulWidget {
 }
 
 class _WorkoutPageState extends State<WorkoutPage> {
+  final rest = RestTimer();
+  (Lift, int)? lastSet;
+
+  bool awake = false;
+  String? lastWarning;
+
+  void syncScreen() {
+    final enabled = workout.keepAwake && workout.started != null;
+    if (enabled == awake) return;
+    awake = enabled;
+    rest.keepAwake(enabled);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    syncScreen();
+    rest.onWarning = (message) {
+      if (!mounted || lastWarning == message) return;
+      lastWarning = message;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: SnackBarAction(
+            label: 'Settings',
+            onPressed: rest.openSettings,
+          ),
+        ),
+      );
+    };
+  }
+
+  @override
+  void dispose() {
+    if (awake) rest.keepAwake(false);
+    rest.dispose();
+    super.dispose();
+  }
+
+  void startRest() =>
+      rest.start(workout.restSeconds, workout.nextSetPrompt(lastSet?.$1));
+
+  Future<void> adjustRest() async {
+    final settings = await pickRest(
+      context,
+      workout.restSeconds,
+      workout.keepAwake,
+    );
+    if (!mounted || settings == null) return;
+    final (seconds, enabled) = settings;
+    final restart = seconds != workout.restSeconds && rest.value > 0;
+    change(() {
+      workout.restSeconds = seconds;
+      workout.keepAwake = enabled;
+    });
+    if (restart) startRest();
+  }
+
   int tab = 0;
   Workout get workout => widget.workout;
   List<Lift> get lifts => workout.lifts;
   void change(VoidCallback action, [String? message]) {
     setState(action);
+    syncScreen();
     try {
       workout.save();
     } on FileSystemException {
@@ -92,11 +155,10 @@ class _WorkoutPageState extends State<WorkoutPage> {
   Future<void> editRoutine(Routine? original) async {
     final result = await Navigator.push<Routine>(
       context,
-      MaterialPageRoute(
-        builder: (_) => RoutineEditor(workout.routines, original),
-      ),
+      MaterialPageRoute(builder: (_) => RoutineEditor(workout, original)),
     );
     if (!mounted || result == null) return;
+    rest.stop();
     change(() {
       if (original == null) {
         workout.routines.add(result);
@@ -117,18 +179,23 @@ class _WorkoutPageState extends State<WorkoutPage> {
       builder: (_) => RepPicker(lift, index),
     );
     if (mounted && result != null) {
+      if (result < 0 && lastSet == (lift, index)) rest.stop();
       change(() => lift.actual[index] = result < 0 ? null : result);
     }
   }
 
   Future<void> finish() async {
+    final ended = clock.now().toUtc();
+    final empty = !workout.current.hasSets;
     final missing = lifts.any((l) => l.actual.contains(null));
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Finish workout?'),
+        title: Text(empty ? 'Discard empty workout?' : 'Finish workout?'),
         content: Text(
-          missing
+          empty
+              ? 'No sets logged. Stop the timer without saving a workout?'
+              : missing
               ? 'Exercises with unlogged sets will repeat their targets.'
               : 'Save your sets and calculate the next targets?',
         ),
@@ -139,13 +206,21 @@ class _WorkoutPageState extends State<WorkoutPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Finish'),
+            child: Text(empty ? 'Discard' : 'Finish'),
           ),
         ],
       ),
     );
     if (mounted && yes == true) {
-      change(workout.finish, 'Workout saved. Next targets are ready.');
+      rest.stop();
+      if (empty) {
+        change(() => workout.current.started = null);
+        return;
+      }
+      change(
+        () => workout.finish(at: ended),
+        'Workout saved. Next targets are ready.',
+      );
     }
   }
 
@@ -219,18 +294,24 @@ class _WorkoutPageState extends State<WorkoutPage> {
                   message: 'Set ${index + 1}: ${n ?? "unlogged"}',
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(53, 50),
+                      minimumSize: const Size(64, 60),
+                      textStyle: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                      ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       backgroundColor: n == null
                           ? paper
                           : n >= l.reps
                           ? gold
                           : const Color(0xfffce0df),
-                      foregroundColor: ink,
+                      foregroundColor: const Color(0xff08152e),
                     ),
                     onPressed: () {
                       if (n == null) {
                         change(() => workout.logSet(l, index, l.reps));
+                        lastSet = (l, index);
+                        startRest();
                       } else {
                         record(l, index);
                       }
@@ -265,6 +346,10 @@ class _WorkoutPageState extends State<WorkoutPage> {
             label: 'Workouts',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+          NavigationDestination(
+            icon: Icon(Icons.monitor_weight_outlined),
+            label: 'Weight',
+          ),
         ],
       ),
       body: tab == 1
@@ -276,25 +361,53 @@ class _WorkoutPageState extends State<WorkoutPage> {
                   change(() => workout.sessions.remove(session)),
               onClear: () => change(workout.sessions.clear),
             )
+          : tab == 3
+          ? BodyWeightPage(
+              workout.bodyWeights,
+              workout.bodyUnit,
+              (unit) => change(() => workout.bodyUnit = unit),
+              (date, grams) {
+                change(() {
+                  if (grams == null) {
+                    workout.bodyWeights.remove(date);
+                  } else {
+                    workout.bodyWeights[date] = grams;
+                  }
+                });
+              },
+            )
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(Icons.fitness_center, color: royalBlue, size: 18),
-                        SizedBox(width: 8),
-                        Text(
-                          'MY LIFTS',
-                          style: TextStyle(
-                            color: royalBlue,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 2,
-                            fontSize: 12,
-                          ),
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.fitness_center,
+                              color: royalBlue,
+                              size: 18,
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'MY LIFTS',
+                              style: TextStyle(
+                                color: royalBlue,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
+                        if (lifts.isNotEmpty)
+                          RestControls(rest, workout.restSeconds, adjustRest),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -354,7 +467,10 @@ class _WorkoutPageState extends State<WorkoutPage> {
                             ),
                         ],
                         onChanged: (i) {
-                          if (i != null) change(() => workout.selected = i);
+                          if (i != null && i != workout.selected) {
+                            rest.stop();
+                            change(() => workout.selected = i);
+                          }
                         },
                       ),
                       const SizedBox(height: 14),
@@ -377,10 +493,24 @@ class _WorkoutPageState extends State<WorkoutPage> {
                           itemBuilder: (_, i) => card(i),
                         ),
                       ),
-                      FilledButton(
-                        onPressed: logged == 0 ? null : finish,
-                        child: const Text('Finish Workout'),
-                      ),
+                      if (workout.started == null && logged == 0)
+                        FilledButton(
+                          onPressed: () => change(workout.start),
+                          child: const Text('Start Workout'),
+                        )
+                      else
+                        FilledButton(
+                          onPressed: finish,
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 12,
+                            children: [
+                              const Text('Finish Workout'),
+                              if (workout.started case final start?)
+                                WorkoutElapsed(start),
+                            ],
+                          ),
+                        ),
                     ],
                   ],
                 ),
@@ -470,4 +600,22 @@ class RepPicker extends StatelessWidget {
       ),
     );
   }
+}
+
+class WorkoutElapsed extends StatelessWidget {
+  const WorkoutElapsed(this.start, {super.key});
+  final DateTime start;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<int>(
+    stream: Stream.periodic(const Duration(seconds: 1), (tick) => tick),
+    builder: (_, _) {
+      final elapsed = clock.now().toUtc().difference(start);
+      final seconds = elapsed.isNegative ? 0 : elapsed.inSeconds;
+      final hours = seconds ~/ 3600;
+      final minutes = (seconds ~/ 60 % 60).toString().padLeft(2, '0');
+      final remainder = (seconds % 60).toString().padLeft(2, '0');
+      return Text('${hours > 0 ? "$hours:" : ""}$minutes:$remainder');
+    },
+  );
 }

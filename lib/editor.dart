@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'workout.dart';
@@ -37,27 +39,64 @@ const catalog = {
 };
 
 class Library extends StatefulWidget {
-  const Library({super.key});
+  const Library(this.workout, {super.key});
+  final Workout workout;
   @override
   State<Library> createState() => _LibraryState();
 }
 
 class _LibraryState extends State<Library> {
   String query = '';
+  List<(String, String)> get exercises => [
+    ...widget.workout.customExercises.reversed,
+    for (final group in catalog.entries)
+      for (final name in group.value) (name, group.key),
+  ];
+
+  Future<void> select(String name, String gear) async {
+    final result = await editLift(
+      context,
+      Lift(
+        name,
+        gear,
+        grams: switch (gear) {
+          'Bodyweight' => 0,
+          'Dumbbell' => 10000,
+          _ => 20000,
+        },
+      ),
+      adding: true,
+    );
+    if (mounted && result != null) Navigator.pop(context, result);
+  }
+
+  Future<void> create() async {
+    FocusScope.of(context).unfocus();
+    final exercise = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _NewExercise(query.trim(), exercises),
+    );
+    if (!mounted || exercise == null) return;
+    try {
+      widget.workout.addExercise(exercise);
+    } on FileSystemException {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save exercise. Check device storage.'),
+        ),
+      );
+      return;
+    }
+    setState(() {});
+    await select(exercise.$1, exercise.$2);
+  }
+
   @override
   Widget build(BuildContext context) {
-    String normalize(String s) =>
-        s.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+    final words = query.split(' ').map(_normalize).toList();
     final matches = [
-      for (final group in catalog.entries)
-        for (final name in group.value)
-          if (query
-              .split(' ')
-              .every(
-                (word) =>
-                    normalize('${group.key} $name').contains(normalize(word)),
-              ))
-            (name, group.key),
+      for (final (name, gear) in exercises)
+        if (words.every(_normalize('$gear $name').contains)) (name, gear),
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('Add exercise')),
@@ -74,6 +113,11 @@ class _LibraryState extends State<Library> {
                 ),
               ),
             ),
+            TextButton.icon(
+              onPressed: create,
+              icon: const Icon(Icons.add),
+              label: const Text('Create custom exercise'),
+            ),
             if (matches.isEmpty) const Text('No exercises found'),
             Expanded(
               child: ListView.builder(
@@ -82,30 +126,12 @@ class _LibraryState extends State<Library> {
                 itemCount: matches.length,
                 itemBuilder: (context, i) {
                   final (name, gear) = matches[i];
-                  final body = gear == 'Bodyweight';
                   return ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                     title: Text(name),
                     subtitle: Text(gear),
                     trailing: const Icon(Icons.add_circle_outline),
-                    onTap: () async {
-                      final result = await editLift(
-                        context,
-                        Lift(
-                          name,
-                          gear,
-                          grams: body
-                              ? 0
-                              : gear == 'Dumbbell'
-                              ? 10000
-                              : 20000,
-                        ),
-                        adding: true,
-                      );
-                      if (context.mounted && result != null) {
-                        Navigator.pop(context, result);
-                      }
-                    },
+                    onTap: () => select(name, gear),
                   );
                 },
               ),
@@ -170,7 +196,8 @@ class _EditorState extends State<Editor> {
     } else if (min < 1 || max < min) {
       issue = 'Minimum reps must be positive and no greater than maximum reps.';
     } else if (grams(3) < 0 || grams(4) < (mode == Progression.reps ? 0 : 1)) {
-      issue = 'Use a nonnegative weight and a positive increment for weight increases. Enter up to 3 decimal places.';
+      issue =
+          'Use a nonnegative weight and a positive increment for weight increases. Enter up to 3 decimal places.';
     }
     if (issue != null) {
       setState(() => error = issue);
@@ -229,22 +256,28 @@ class _EditorState extends State<Editor> {
             widget.adding ? 'Starting kg' : 'Weight (kg)',
             'Increment (kg)',
           ),
-          DropdownButtonFormField(
-            isExpanded: true,
-            initialValue: mode,
-            decoration: const InputDecoration(labelText: 'Progression'),
-            items: [
-              for (final m in Progression.values)
-                DropdownMenuItem(value: m, child: Text(m.label)),
-            ],
-            onChanged: (v) => setState(() => mode = v!),
+          ButtonTheme(
+            alignedDropdown: true,
+            child: DropdownButtonFormField(
+              isExpanded: true,
+              borderRadius: BorderRadius.circular(16),
+              dropdownColor: Colors.white,
+              initialValue: mode,
+              decoration: const InputDecoration(labelText: 'Progression'),
+              items: [
+                for (final m in Progression.values)
+                  DropdownMenuItem(value: m, child: Text(m.label)),
+              ],
+              onChanged: (v) => setState(() => mode = v!),
+            ),
           ),
           const SizedBox(height: 14),
           Text(switch (mode) {
             Progression.reps => 'Add one rep per set up to the maximum.',
             Progression.weight =>
               'Add the weight increment and keep reps fixed.',
-            Progression.doubleProgression => 'Add one rep per set. After completing the maximum, increase weight and return to the minimum.',
+            Progression.doubleProgression =>
+              'Add one rep per set. After completing the maximum, increase weight and return to the minimum.',
           }),
           if (error != null)
             Text(
@@ -259,5 +292,99 @@ class _EditorState extends State<Editor> {
         ],
       ),
     ),
+  );
+}
+
+String _normalize(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+class _NewExercise extends StatefulWidget {
+  const _NewExercise(this.initialName, this.exercises);
+  final String initialName;
+  final List<(String, String)> exercises;
+
+  @override
+  State<_NewExercise> createState() => _NewExerciseState();
+}
+
+class _NewExerciseState extends State<_NewExercise> {
+  late final name = TextEditingController(text: widget.initialName);
+  final equipment = TextEditingController();
+  String? error;
+
+  @override
+  void dispose() {
+    name.dispose();
+    equipment.dispose();
+    super.dispose();
+  }
+
+  void save() {
+    final title = name.text.trim();
+    var gear = equipment.text.trim();
+    if (_normalize(title).isEmpty || _normalize(gear).isEmpty) {
+      setState(() => error = 'Enter an exercise name and equipment.');
+      return;
+    }
+    for (final (existing, group) in widget.exercises.reversed) {
+      if (_normalize(group) != _normalize(gear)) continue;
+      gear = group;
+      if (_normalize(existing) == _normalize(title)) {
+        setState(() => error = '$existing already exists under $group.');
+        return;
+      }
+    }
+    Navigator.pop(context, (title, gear));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Custom exercise'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(labelText: 'Exercise name'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: equipment,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            labelText: 'Equipment',
+            hintText: 'e.g. Cable',
+            suffixIcon: PopupMenuButton<String>(
+              tooltip: 'Choose equipment',
+              onSelected: (gear) => equipment.text = gear,
+              itemBuilder: (_) => [
+                for (final gear in {
+                  ...catalog.keys,
+                  ...widget.exercises.map((e) => e.$2),
+                })
+                  PopupMenuItem(value: gear, child: Text(gear)),
+              ],
+              icon: const Icon(Icons.arrow_drop_down),
+            ),
+          ),
+        ),
+        if (error != null)
+          Text(
+            error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: save, child: const Text('Save exercise')),
+    ],
   );
 }

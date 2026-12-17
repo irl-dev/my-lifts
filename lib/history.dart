@@ -173,7 +173,13 @@ class Summary extends StatelessWidget {
           children: [
             const Icon(Icons.timer_outlined, size: 17),
             const SizedBox(width: 5),
-            Flexible(child: Text(durationText(session.duration))),
+            Flexible(
+              child: Text(
+                session.duration == null
+                    ? 'Duration unavailable'
+                    : 'Total time: ${durationText(session.duration)}',
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 6),

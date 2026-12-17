@@ -72,8 +72,8 @@ class RoutinesPage extends StatelessWidget {
 }
 
 class RoutineEditor extends StatefulWidget {
-  const RoutineEditor(this.routines, this.original, {super.key});
-  final List<Routine> routines;
+  const RoutineEditor(this.workout, this.original, {super.key});
+  final Workout workout;
   final Routine? original;
   @override
   State<RoutineEditor> createState() => _RoutineEditorState();
@@ -92,7 +92,7 @@ class _RoutineEditorState extends State<RoutineEditor> {
   void save() {
     final title = name.text.trim();
     if (title.isEmpty ||
-        widget.routines.any(
+        widget.workout.routines.any(
           (r) =>
               r != widget.original &&
               r.name.toLowerCase() == title.toLowerCase(),
@@ -105,7 +105,7 @@ class _RoutineEditorState extends State<RoutineEditor> {
       return;
     }
     final routine = Routine(title, lifts);
-    if (routine.hasSets) routine.started = widget.original?.started;
+    routine.started = widget.original?.started;
     Navigator.pop(context, routine);
   }
 
@@ -113,7 +113,7 @@ class _RoutineEditorState extends State<RoutineEditor> {
     FocusScope.of(context).unfocus();
     final lift = await Navigator.push<Lift>(
       context,
-      MaterialPageRoute(builder: (_) => const Library()),
+      MaterialPageRoute(builder: (_) => Library(widget.workout)),
     );
     if (mounted && lift != null) setState(() => lifts.add(lift));
   }

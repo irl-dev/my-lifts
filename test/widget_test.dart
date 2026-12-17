@@ -1,3 +1,5 @@
+import 'package:clock/clock.dart';
+import 'package:my_lifts/rest.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +9,265 @@ import 'package:my_lifts/main.dart';
 import 'package:my_lifts/workout.dart';
 
 void main() {
+  testWidgets('screen stays awake only during workout and alerts follow sets', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/awake.json');
+    final workout = Workout(file)
+      ..routines.add(Routine('Push', [Lift('Bench', 'Barbell', sets: 2)]));
+    final awake = <bool>[];
+    final prompts = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      RestTimer.channel,
+      (call) async {
+        if (call.method == 'keepAwake') awake.add(call.arguments as bool);
+        if (call.method == 'start') {
+          prompts.add(call.arguments['prompt'] as String);
+        }
+        return null;
+      },
+    );
+    await t.pumpWidget(MyApp(workout));
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label).last);
+      await t.pumpAndSettle();
+    }
+
+    await tap('Rest 1:30');
+    await tap('Keep screen awake');
+    await tap('Save');
+    expect((Workout(file)..load()).keepAwake, isTrue);
+    expect(awake, isEmpty);
+    await tap('Start Workout');
+    expect(awake, [true]);
+    await t.tap(find.text('5').first);
+    await t.pumpAndSettle();
+    expect(prompts.single, 'Bench · Set 2 of 2 · 5 reps');
+    await tap('5');
+    expect(prompts.last, contains('All sets logged'));
+    await tap('Finish Workout');
+    await tap('Finish');
+    expect(awake, [true, false]);
+  });
+
+  testWidgets('bodyweight units persist without changing workout loads', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/units.json');
+    final workout = Workout(file)
+      ..routines.add(Routine('Pull', [Lift('Row', 'Barbell')]));
+    workout.bodyWeights['1999-01-01'] = 80000;
+    await t.pumpWidget(MyApp(workout));
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label).last);
+      await t.pumpAndSettle();
+    }
+
+    await tap('Weight');
+    await tap('lb');
+    expect(find.text('176.37 lb'), findsNWidgets(2));
+    await tap('Log weight');
+    expect(find.text('Weight (lb)'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '180');
+    await tap('Save');
+    final saved = Workout(file)..load();
+    expect(saved.bodyUnit, BodyUnit.pounds);
+    expect(saved.bodyWeights.values, [80000, 81647]);
+    expect(saved.lifts.single.grams, 20000);
+    await tap('kg');
+    await t.drag(find.byType(ListView), const Offset(0, -160));
+    await t.pumpAndSettle();
+    expect(find.text('81.647 kg'), findsNWidgets(2));
+    expect((Workout(file)..load()).bodyWeights, saved.bodyWeights);
+  });
+
+  testWidgets('weigh-ins persist, update, chart and delete independently', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/weights.json');
+    final workout = Workout(file)..sessions.add(Session([], null, null));
+    workout.bodyWeights['1999-01-01'] = 81000;
+    await t.pumpWidget(MyApp(workout));
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label).last);
+      await t.pumpAndSettle();
+    }
+
+    await tap('Weight');
+    await tap('Log weight');
+    await t.enterText(find.byType(TextField), '0');
+    await tap('Save');
+    expect(find.textContaining('positive weight'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '80,5');
+    await tap('Save');
+    expect(find.textContaining('-0.5 kg since'), findsOneWidget);
+    expect((Workout(file)..load()).bodyWeights.values, [81000, 80500]);
+    await tap('Log weight');
+    expect(find.textContaining('replace the 80.5 kg'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '81');
+    await tap('Update');
+    expect(find.textContaining('0 kg since'), findsOneWidget);
+    expect((Workout(file)..load()).bodyWeights.length, 2);
+    await t.drag(find.byType(ListView), const Offset(0, -160));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Delete weigh-in').first);
+    await t.pumpAndSettle();
+    await tap('Delete');
+    final saved = Workout(file)..load();
+    expect(saved.bodyWeights, {'1999-01-01': 81000});
+    expect(saved.sessions.length, 1);
+  });
+
+  testWidgets(
+    'create custom exercise and reuse it while editing after reload',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/library.json');
+      await t.pumpWidget(MyApp(Workout(file)));
+      Future<void> tap(String label) async {
+        final target = find.text(label).last;
+        await t.ensureVisible(target);
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      await tap('Create workout');
+      await t.enterText(find.byType(TextField), 'Pull');
+      await tap('Add exercise');
+      await t.enterText(find.byType(TextField), 'Face Pull');
+      await t.pumpAndSettle();
+      await tap('Create custom exercise');
+      final fields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tap('Save exercise');
+      expect(
+        find.text('Enter an exercise name and equipment.'),
+        findsOneWidget,
+      );
+      await t.enterText(fields.last, ' Cable ');
+      await tap('Save exercise');
+      await tap('Add to workout');
+      await tap('Save workout');
+      final restored = Workout(file)..load();
+      expect(restored.customExercises, [('Face Pull', 'Cable')]);
+      expect(restored.lifts.single.name, 'Face Pull');
+      await t.pumpWidget(MyApp(restored));
+      await tap('Workouts');
+      await tap('Pull');
+      await tap('Add exercise');
+      await t.enterText(find.byType(TextField), 'cable face');
+      await t.pumpAndSettle();
+      expect(find.text('Face Pull'), findsOneWidget);
+      await tap('Create custom exercise');
+      await t.enterText(fields.first, 'face pull');
+      await t.enterText(fields.last, 'cable');
+      await tap('Save exercise');
+      expect(
+        find.text('Face Pull already exists under Cable.'),
+        findsOneWidget,
+      );
+      await tap('Cancel');
+      await tap('Face Pull');
+      await tap('Add to workout');
+      await tap('Save workout');
+      expect((Workout(file)..load()).lifts.length, 2);
+    },
+  );
+
+  testWidgets(
+    'manual timing survives reload and counts time before first set',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/timing.json');
+      final workout = Workout(file)
+        ..routines.add(Routine('A', [Lift('Bench', 'Barbell', sets: 1)]));
+      await t.pumpWidget(MyApp(workout));
+      Future<void> tap(String label) async {
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+
+      await tap('Start Workout');
+      await tap('Finish Workout');
+      await tap('Discard');
+      expect(workout.sessions, isEmpty);
+      await tap('Start Workout');
+      final resumed = Workout(file)..load();
+      expect(resumed.started, workout.started);
+      await t.pumpWidget(MyApp(resumed));
+      await t.pump(const Duration(seconds: 65));
+      expect(find.text('01:05'), findsOneWidget);
+      await tap('5');
+      expect(resumed.started, workout.started);
+      final elapsed = clock.now().toUtc().difference(resumed.started!);
+      await tap('Finish Workout');
+      await t.pump(const Duration(seconds: 8));
+      await tap('Finish');
+      expect((Workout(file)..load()).sessions.single.duration, elapsed);
+      expect(find.text('Start Workout'), findsOneWidget);
+      await tap('History');
+      final total = 'Total time: 1 min ${elapsed.inSeconds % 60} sec';
+      await tap(total);
+      expect(find.text(total), findsOneWidget);
+    },
+  );
+
+  testWidgets('rest duration persists, restarts, chimes once and skips', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/rest.json');
+    final workout = Workout(file)
+      ..routines.add(Routine('A', [Lift('Bench', 'Barbell', sets: 3)]));
+    final calls = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      RestTimer.channel,
+      (call) async {
+        calls.add(call.method);
+        return null;
+      },
+    );
+    await t.pumpWidget(MyApp(workout));
+    final rep = find.widgetWithText(FilledButton, '5').first;
+    final size = t.getSize(rep);
+    expect(size.width, greaterThanOrEqualTo(64));
+    expect(size.height, greaterThanOrEqualTo(60));
+    final style = DefaultTextStyle.of(t.element(find.text('5').first)).style;
+    expect(style.fontSize, 24);
+    expect(style.fontWeight, FontWeight.w800);
+    await t.tap(find.text('Rest 1:30'));
+    await t.pumpAndSettle();
+    t.widget<Slider>(find.byType(Slider)).onChanged!(30);
+    await t.pump();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect((Workout(file)..load()).restSeconds, 30);
+    await t.tap(find.text('5').first);
+    await t.pump(const Duration(seconds: 10));
+    expect(find.text('Rest 0:20'), findsOneWidget);
+    await t.tap(find.text('5').at(1));
+    await t.pump(const Duration(seconds: 21));
+    expect(calls, ['start', 'start']);
+    await t.pump(const Duration(seconds: 9));
+    expect(find.byTooltip('Skip rest'), findsNothing);
+    await t.tap(find.text('5').last);
+    await t.pump();
+    await t.tap(find.byTooltip('Skip rest'));
+    await t.pump(const Duration(seconds: 35));
+    expect(calls, ['start', 'start', 'chime', 'start', 'stop']);
+  });
+
   testWidgets(
     'switching routines preserves separate sets, selection and progression',
     (t) async {
@@ -206,6 +467,20 @@ void main() {
     await t.enterText(find.byType(TextField), 'trap bar dead');
     await t.pumpAndSettle();
     await tap('Deadlift');
+    final field = find.byType(DropdownButtonFormField<Progression>);
+    await t.ensureVisible(field);
+    await t.pumpAndSettle();
+    final bounds = t.getRect(field);
+    await t.tap(field);
+    await t.pumpAndSettle();
+    final menu = find.ancestor(
+      of: find.text('Double Progression').last,
+      matching: find.byType(ListView),
+    );
+    expect(t.getRect(menu).left, bounds.left);
+    expect(t.getRect(menu).right, bounds.right);
+    await t.tap(find.text('Reps').last);
+    await t.pumpAndSettle();
     for (final label in [
       'Sets',
       'Minimum reps',

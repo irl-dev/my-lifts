@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
+
 enum Progression {
   reps('Reps'),
   weight('Weight'),
@@ -12,6 +14,21 @@ enum Progression {
 
 String kg(int grams) =>
     (grams / 1000).toString().replaceFirst(RegExp(r'\.0$'), '');
+
+enum BodyUnit {
+  kilograms('kg', 1000),
+  pounds('lb', 453.59237);
+
+  const BodyUnit(this.label, this.grams);
+  final String label;
+  final double grams;
+
+  String number(int weight) => this == kilograms
+      ? kg(weight)
+      : (weight / grams).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
+  String format(int weight) => '${number(weight)} $label';
+}
 
 class Lift {
   Lift(
@@ -129,7 +146,7 @@ class Routine {
   Map<String, dynamic> toJson() => {
     'name': name,
     'lifts': lifts,
-    'started': hasSets ? started?.toIso8601String() : null,
+    'started': started?.toIso8601String(),
   };
 }
 
@@ -138,18 +155,64 @@ class Workout {
   final File file;
   List<Routine> routines = [];
   int selected = 0;
+  int restSeconds = 90;
+  bool keepAwake = false;
+
+  String nextSetPrompt(Lift? last) {
+    for (final lift in [
+      if (last != null && lifts.contains(last)) last,
+      ...lifts,
+    ]) {
+      final index = lift.actual.indexOf(null);
+      if (index >= 0) {
+        return '${lift.name} · Set ${index + 1} of ${lift.actual.length} · ${lift.reps} reps';
+      }
+    }
+    return 'All sets logged. Finish your workout to save it.';
+  }
+
+  BodyUnit bodyUnit = BodyUnit.kilograms;
+  // Local calendar date (YYYY-MM-DD) to grams.
+  Map<String, int> bodyWeights = {};
+  final customExercises = <(String, String)>[];
+
+  void addExercise((String, String) exercise) {
+    customExercises.add(exercise);
+    try {
+      save();
+    } on FileSystemException {
+      customExercises.removeLast();
+      rethrow;
+    }
+  }
+
   Routine get current => routines[selected];
   List<Lift> get lifts => routines.isEmpty ? const [] : current.lifts;
   DateTime? get started => routines.isEmpty ? null : current.started;
   List<Session> sessions = [];
+  void start() {
+    current.started ??= clock.now().toUtc();
+  }
+
   void logSet(Lift lift, int index, int reps) {
-    if (!current.hasSets) current.started = DateTime.now().toUtc();
+    start();
     lift.actual[index] = reps;
   }
 
   void load() {
     if (!file.existsSync()) return;
     final data = jsonDecode(file.readAsStringSync());
+    bodyUnit = data['bodyUnit'] == 'lb' ? BodyUnit.pounds : BodyUnit.kilograms;
+    bodyWeights = Map<String, int>.from(data['bodyWeights'] ?? {});
+    customExercises.clear();
+    for (final item in data['customExercises'] ?? []) {
+      customExercises.add((
+        item['name'] as String,
+        item['equipment'] as String,
+      ));
+    }
+    keepAwake = data['keepAwake'] ?? false;
+    restSeconds = data['restSeconds'] ?? 90;
     if (data['routines'] != null) {
       routines = [for (final item in data['routines']) Routine.fromJson(item)];
       selected = data['selected'];
@@ -160,9 +223,9 @@ class Workout {
     sessions = [for (final item in data['sessions']) Session.fromJson(item)];
   }
 
-  void finish() {
+  void finish({DateTime? at}) {
     sessions.add(
-      Session(lifts, started, DateTime.now().toUtc(), name: current.name),
+      Session(lifts, started, at ?? clock.now().toUtc(), name: current.name),
     );
     current.started = null;
     current.lifts = [for (final lift in lifts) lift.next()];
@@ -174,6 +237,14 @@ class Workout {
       jsonEncode({
         'routines': routines,
         'selected': selected,
+        'restSeconds': restSeconds,
+        'keepAwake': keepAwake,
+        'bodyUnit': bodyUnit.label,
+        'bodyWeights': bodyWeights,
+        'customExercises': [
+          for (final (name, equipment) in customExercises)
+            {'name': name, 'equipment': equipment},
+        ],
         'sessions': sessions,
       }),
       flush: true,
