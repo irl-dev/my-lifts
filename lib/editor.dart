@@ -163,6 +163,7 @@ class Editor extends StatefulWidget {
 class _EditorState extends State<Editor> {
   late final l = widget.lift;
   late var mode = l.mode;
+  late final equipment = TextEditingController(text: l.equipment);
   late final fields = [
     l.actual.length,
     l.minimum,
@@ -173,6 +174,7 @@ class _EditorState extends State<Editor> {
   String? error;
   @override
   void dispose() {
+    equipment.dispose();
     for (final c in fields) {
       c.dispose();
     }
@@ -191,13 +193,15 @@ class _EditorState extends State<Editor> {
         : -1;
     final sets = count(0), min = count(1), max = count(2);
     String? issue;
-    if (sets < 1 || sets > 100) {
+    final gear = equipment.text.trim();
+    if (_normalize(gear).isEmpty) {
+      issue = "Enter or choose equipment.";
+    } else if (sets < 1 || sets > 100) {
       issue = 'Choose between 1 and 100 sets.';
     } else if (min < 1 || max < min) {
       issue = 'Minimum reps must be positive and no greater than maximum reps.';
     } else if (grams(3) < 0 || grams(4) < (mode == Progression.reps ? 0 : 1)) {
-      issue =
-          'Use a nonnegative weight and a positive increment for weight increases. Enter up to 3 decimal places.';
+      issue = 'Use a nonnegative weight and a positive increment for weight increases. Enter up to 3 decimal places.';
     }
     if (issue != null) {
       setState(() => error = issue);
@@ -207,7 +211,7 @@ class _EditorState extends State<Editor> {
       context,
       Lift(
         l.name,
-        l.equipment,
+        gear,
         mode: mode,
         reps: widget.adding ? null : l.reps.clamp(min, max),
         minimum: min,
@@ -241,13 +245,17 @@ class _EditorState extends State<Editor> {
   );
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(l.equipment)),
+    appBar: AppBar(title: Text(widget.adding ? l.equipment : 'Edit exercise')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
           Text(l.name, style: Theme.of(context).textTheme.headlineMedium),
           const SizedBox(height: 28),
+          if (!widget.adding) ...[
+            _equipmentField(equipment, [l.equipment]),
+            const SizedBox(height: 20),
+          ],
           Row(children: [field(0, 'Sets')]),
           const SizedBox(height: 20),
           pair(1, 'Minimum reps', 'Maximum reps'),
@@ -276,8 +284,7 @@ class _EditorState extends State<Editor> {
             Progression.reps => 'Add one rep per set up to the maximum.',
             Progression.weight =>
               'Add the weight increment and keep reps fixed.',
-            Progression.doubleProgression =>
-              'Add one rep per set. After completing the maximum, increase weight and return to the minimum.',
+            Progression.doubleProgression => 'Add one rep per set. After completing the maximum, increase weight and return to the minimum.',
           }),
           if (error != null)
             Text(
@@ -352,26 +359,7 @@ class _NewExerciseState extends State<_NewExercise> {
           decoration: const InputDecoration(labelText: 'Exercise name'),
         ),
         const SizedBox(height: 12),
-        TextField(
-          controller: equipment,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(
-            labelText: 'Equipment',
-            hintText: 'e.g. Cable',
-            suffixIcon: PopupMenuButton<String>(
-              tooltip: 'Choose equipment',
-              onSelected: (gear) => equipment.text = gear,
-              itemBuilder: (_) => [
-                for (final gear in {
-                  ...catalog.keys,
-                  ...widget.exercises.map((e) => e.$2),
-                })
-                  PopupMenuItem(value: gear, child: Text(gear)),
-              ],
-              icon: const Icon(Icons.arrow_drop_down),
-            ),
-          ),
-        ),
+        _equipmentField(equipment, widget.exercises.map((e) => e.$2)),
         if (error != null)
           Text(
             error!,
@@ -388,3 +376,24 @@ class _NewExerciseState extends State<_NewExercise> {
     ],
   );
 }
+
+Widget _equipmentField(
+  TextEditingController equipment,
+  Iterable<String> options,
+) => TextField(
+  controller: equipment,
+  textCapitalization: TextCapitalization.words,
+  decoration: InputDecoration(
+    labelText: 'Equipment',
+    hintText: 'e.g. Cable',
+    suffixIcon: PopupMenuButton<String>(
+      tooltip: 'Choose equipment',
+      onSelected: (gear) => equipment.text = gear,
+      itemBuilder: (_) => [
+        for (final gear in {...catalog.keys, ...options})
+          PopupMenuItem(value: gear, child: Text(gear)),
+      ],
+      icon: const Icon(Icons.arrow_drop_down),
+    ),
+  ),
+);

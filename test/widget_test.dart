@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:my_lifts/rest.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -439,10 +440,17 @@ void main() {
     await t.tap(find.byTooltip('Edit exercise'));
     await t.pumpAndSettle();
     expect(find.text('Target reps'), findsNothing);
+    await t.tap(find.byTooltip('Choose equipment'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Barbell').last);
+    await t.pumpAndSettle();
     await t.ensureVisible(find.text('Save changes'));
     await t.tap(find.text('Save changes'));
     await t.pumpAndSettle();
-    expect((Workout(file)..load()).lifts.single.reps, 7);
+    final saved = Workout(file)..load();
+    expect(saved.lifts.single.reps, 7);
+    expect(saved.lifts.single.equipment, 'Barbell');
+    expect(saved.sessions.single.lifts.single.equipment, 'Dumbbell');
     expect(find.text('7'), findsNWidgets(2));
   });
   testWidgets('create, record, reload and finish', (t) async {
