@@ -4,7 +4,7 @@
 
 1. Back up android/upload.jks and android/key.properties securely outside this checkout. Protect the password file separately. Never publish these files. The store kit excludes them. Check the support mailbox, retention wording and privacy policy before publishing.
 2. Host privacy.html on a public HTTPS page with no login or region restrictions. Test the URL signed out. The existing Armagh Catholic policy covers a different app. The in-app version is assets/privacy.txt under Routines → shield. Keep both copies in sync.
-3. In the IrlDev Play Console account create a new app called My Lifts. Choose English (United Kingdom), App and Health & Fitness. Confirm pricing before making it available. Use irldev@outlook.com for support. Verify com.paulsapps.mylifts is available before committing to this ID.
+3. In the IrlDev Play Console account create a new app called My Lifts. Choose English (United Kingdom), App and Health & Fitness. Confirm pricing before making it available. Use irldev@outlook.com for support. Verify com.mylifts.app is available before committing to this ID.
 4. Start an internal test with Play App Signing. Let Google generate the app signing key. Upload app-release.aab, version 1.0.0 (1), signed locally with the separate upload key. Never upload the keystore as a listing asset.
 5. Use listing.md for copy, icon.png, feature-graphic.png and the numbered phone screenshots. The screenshots were rendered from Flutter with fictional records. Check the Play preview.
 

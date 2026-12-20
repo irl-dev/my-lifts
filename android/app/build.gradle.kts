@@ -11,7 +11,7 @@ val upload = Properties()
 if (uploadFile.isFile) uploadFile.inputStream().use { upload.load(it) }
 
 android {
-    namespace = "com.paulsapps.mylifts"
+    namespace = "com.mylifts.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -21,7 +21,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.paulsapps.mylifts"
+        applicationId = "com.mylifts.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
