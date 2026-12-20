@@ -1,6 +1,9 @@
 import 'bodyweight.dart';
+
 import 'package:clock/clock.dart';
+
 import 'rest.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -42,9 +45,8 @@ class MyApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'My Lifts',
     theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: royalBlue,
-      ).copyWith(primary: royalBlue, surface: paper, onSurface: ink),
+      colorScheme: ColorScheme.fromSeed(seedColor: royalBlue)
+          .copyWith(primary: royalBlue, surface: paper, onSurface: ink),
       scaffoldBackgroundColor: paper,
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -224,6 +226,26 @@ class _WorkoutPageState extends State<WorkoutPage> {
     }
   }
 
+  void scrollToNextSet() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || tab != 0) return;
+      final next = lifts
+          .where((lift) => lift.actual.contains(null))
+          .firstOrNull;
+      if (next == null) return;
+      final target = GlobalObjectKey(next).currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(
+          target,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   Widget card(int i) {
     final l = lifts[i];
     Future<void> edit() async {
@@ -232,9 +254,9 @@ class _WorkoutPageState extends State<WorkoutPage> {
     }
 
     return Container(
-      key: ObjectKey(l),
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+      key: GlobalObjectKey(l),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
@@ -279,9 +301,9 @@ class _WorkoutPageState extends State<WorkoutPage> {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.only(bottom: 6),
             child: Text(
-              '${kg(l.grams)} kg   ·   ${l.actual.length} × ${l.reps} reps',
+              '${kg(l.grams)} kg · ${l.actual.length} × ${l.reps} reps',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
           ),
@@ -312,6 +334,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
                         change(() => workout.logSet(l, index, l.reps));
                         lastSet = (l, index);
                         startRest();
+                        if (!l.actual.contains(null)) scrollToNextSet();
                       } else {
                         record(l, index);
                       }
@@ -330,6 +353,20 @@ class _WorkoutPageState extends State<WorkoutPage> {
   Widget build(BuildContext context) {
     final total = lifts.expand((l) => l.actual);
     final logged = total.whereType<int>().length;
+    final routineItems = [
+      for (final (i, routine) in workout.routines.indexed)
+        DropdownMenuItem(
+          value: i,
+          child: Text(routine.name, overflow: TextOverflow.ellipsis),
+        ),
+    ];
+    void selectRoutine(int? i) {
+      if (i != null && i != workout.selected) {
+        rest.stop();
+        change(() => workout.selected = i);
+      }
+    }
+
     return Scaffold(
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
@@ -343,7 +380,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
           ),
           NavigationDestination(
             icon: Icon(Icons.view_list_outlined),
-            label: 'Workouts',
+            label: 'Routines',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
           NavigationDestination(
@@ -378,39 +415,42 @@ class _WorkoutPageState extends State<WorkoutPage> {
             )
           : SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Row(
                       children: [
-                        const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.fitness_center,
-                              color: royalBlue,
-                              size: 18,
+                        const Expanded(
+                          child: FittedBox(
+                            alignment: Alignment.centerLeft,
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.fitness_center,
+                                  color: royalBlue,
+                                  size: 22,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'My Lifts',
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 20,
+                                  ),
+                                ),
+                              ],
                             ),
-                            SizedBox(width: 8),
-                            Text(
-                              'MY LIFTS',
-                              style: TextStyle(
-                                color: royalBlue,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 2,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                         if (lifts.isNotEmpty)
                           RestControls(rest, workout.restSeconds, adjustRest),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 2),
                     if (lifts.isEmpty) ...[
                       const Spacer(),
                       const Center(
@@ -446,63 +486,98 @@ class _WorkoutPageState extends State<WorkoutPage> {
                         label: const Text('Create workout'),
                       ),
                     ] else ...[
-                      DropdownButtonFormField<int>(
-                        key: ObjectKey(workout.current),
-                        initialValue: workout.selected,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Workout'),
-                        style: const TextStyle(
-                          color: ink,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
+                      if (workout.started != null && routineItems.length > 1)
+                        DropdownButtonHideUnderline(
+                          child: DropdownButton<int>(
+                            isDense: true,
+                            isExpanded: true,
+                            value: workout.selected,
+                            items: routineItems,
+                            onChanged: selectRoutine,
+                            style: const TextStyle(
+                              color: ink,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        )
+                      else if (workout.started != null)
+                        Text(
+                          workout.current.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        )
+                      else
+                        DropdownButtonFormField<int>(
+                          key: ObjectKey(workout.current),
+                          initialValue: workout.selected,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                          ),
+                          style: const TextStyle(
+                            color: ink,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          items: routineItems,
+                          onChanged: selectRoutine,
                         ),
-                        items: [
-                          for (final (i, routine) in workout.routines.indexed)
-                            DropdownMenuItem(
-                              value: i,
-                              child: Text(
-                                routine.name,
-                                overflow: TextOverflow.ellipsis,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: LinearProgressIndicator(
+                                value: logged / total.length,
+                                borderRadius: BorderRadius.circular(8),
+                                backgroundColor: const Color(0xffdce5f6),
                               ),
                             ),
-                        ],
-                        onChanged: (i) {
-                          if (i != null && i != workout.selected) {
-                            rest.stop();
-                            change(() => workout.selected = i);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        '$logged of ${total.length} sets logged',
-                        textAlign: TextAlign.center,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: LinearProgressIndicator(
-                          value: logged / total.length,
-                          borderRadius: BorderRadius.circular(8),
-                          backgroundColor: const Color(0xffdce5f6),
+                            const SizedBox(width: 12),
+                            Text(
+                              '$logged/${total.length} sets',
+                              semanticsLabel:
+                                  '$logged of ${total.length} sets logged',
+                            ),
+                          ],
                         ),
                       ),
                       Expanded(
-                        child: ListView.builder(
+                        // Keep every scroll target available, including offscreen cards.
+                        child: SingleChildScrollView(
                           key: ObjectKey(workout.current),
-                          itemCount: lifts.length,
-                          itemBuilder: (_, i) => card(i),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: List.generate(lifts.length, card),
+                          ),
                         ),
                       ),
+                      const SizedBox(height: 4),
                       if (workout.started == null && logged == 0)
                         FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
                           onPressed: () => change(workout.start),
                           child: const Text('Start Workout'),
                         )
                       else
                         FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
                           onPressed: finish,
                           child: Wrap(
                             alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             spacing: 12,
                             children: [
                               const Text('Finish Workout'),
@@ -615,7 +690,10 @@ class WorkoutElapsed extends StatelessWidget {
       final hours = seconds ~/ 3600;
       final minutes = (seconds ~/ 60 % 60).toString().padLeft(2, '0');
       final remainder = (seconds % 60).toString().padLeft(2, '0');
-      return Text('${hours > 0 ? "$hours:" : ""}$minutes:$remainder');
+      return Text(
+        '${hours > 0 ? "$hours:" : ""}$minutes:$remainder',
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      );
     },
   );
 }

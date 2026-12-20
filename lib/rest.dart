@@ -75,7 +75,10 @@ class RestControls extends StatelessWidget {
         TextButton.icon(
           onPressed: adjust,
           icon: const Icon(Icons.timer_outlined, size: 20),
-          label: Text('Rest ${restTime(left > 0 ? left : seconds)}'),
+          label: Text(
+            'Rest ${restTime(left > 0 ? left : seconds)}',
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
         ),
         if (left > 0)
           IconButton(

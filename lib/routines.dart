@@ -16,7 +16,7 @@ class RoutinesPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Workouts',
+            'Routines',
             style: TextStyle(
               fontSize: 36,
               fontWeight: FontWeight.w800,

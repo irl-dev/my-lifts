@@ -74,9 +74,21 @@ class History extends StatelessWidget {
                 ),
               ),
               if (sessions.isNotEmpty)
-                TextButton(
-                  onPressed: () => confirmDeletion(context),
-                  child: const Text('Clear all'),
+                PopupMenuButton<String>(
+                  tooltip: 'History options',
+                  icon: const Icon(Icons.more_horiz),
+                  onSelected: (_) => confirmDeletion(context),
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'clear',
+                      child: Text(
+                        'Clear workout history',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
             ],
           ),

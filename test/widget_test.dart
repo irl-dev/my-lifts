@@ -10,6 +10,44 @@ import 'package:my_lifts/main.dart';
 import 'package:my_lifts/workout.dart';
 
 void main() {
+  testWidgets('compact workout fits three cards and advances on completion', (
+    t,
+  ) async {
+    // 390 x 844 phone excluding the top and bottom safe areas.
+    await t.binding.setSurfaceSize(const Size(390, 763));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final lifts = List.generate(
+      7,
+      (i) => Lift('Bench Press', 'Barbell', sets: 3),
+    );
+    final workout = Workout(File('${dir.path}/workout.json'))
+      ..routines.add(Routine('Push', lifts));
+    await t.pumpWidget(MyApp(workout));
+    final list = find.byType(SingleChildScrollView).first;
+    Finder card(int i) => find.byKey(GlobalObjectKey(lifts[i]));
+    expect(
+      t.getBottomLeft(card(2)).dy,
+      lessThanOrEqualTo(t.getBottomLeft(list).dy),
+    );
+    await t.tap(find.text('Start Workout'));
+    await t.pumpAndSettle();
+    expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+    expect(find.text('Push'), findsOneWidget);
+    for (var i = 1; i <= 3; i++) {
+      await t.tap(find.byTooltip('Set $i: unlogged').first);
+      await t.pumpAndSettle();
+      expect(
+        t.getTopLeft(card(i == 3 ? 1 : 0)).dy,
+        closeTo(t.getTopLeft(list).dy, 1),
+      );
+    }
+    expect(find.text('3/21 sets'), findsOneWidget);
+    expect(find.text('Finish Workout').hitTestable(), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('screen stays awake only during workout and alerts follow sets', (
     t,
   ) async {
@@ -162,7 +200,7 @@ void main() {
       expect(restored.customExercises, [('Face Pull', 'Cable')]);
       expect(restored.lifts.single.name, 'Face Pull');
       await t.pumpWidget(MyApp(restored));
-      await tap('Workouts');
+      await tap('Routines');
       await tap('Pull');
       await tap('Add exercise');
       await t.enterText(find.byType(TextField), 'cable face');
@@ -339,11 +377,15 @@ void main() {
       5,
       6,
     ]);
-    await tap(find.text('Clear all'));
+    expect(find.text('Clear workout history'), findsNothing);
+    await tap(find.byTooltip('History options'));
+    await tap(find.text('Clear workout history'));
     await tap(find.text('Cancel'));
     expect(workout.sessions.length, 2);
-    await tap(find.text('Clear all'));
+    await tap(find.byTooltip('History options'));
+    await tap(find.text('Clear workout history'));
     await tap(find.text('Delete all'));
+    expect(find.byTooltip('History options'), findsNothing);
     expect(find.text('Finished workouts will appear here.'), findsOneWidget);
     final restored = Workout(file)..load();
     expect(restored.sessions, isEmpty);
@@ -468,7 +510,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('Workouts');
+    await tap('Routines');
     await tap('Create workout');
     await t.enterText(find.byType(TextField), 'Legs');
     await tap('Add exercise');
