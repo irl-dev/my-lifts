@@ -10,6 +10,18 @@ import 'package:my_lifts/main.dart';
 import 'package:my_lifts/workout.dart';
 
 void main() {
+  testWidgets('privacy policy is available offline before setup', (t) async {
+    await t.pumpWidget(MyApp(Workout(File('unused.json'))));
+    await t.tap(find.text('Routines'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Privacy policy'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('irldev@outlook.com'), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('compact workout fits three cards and advances on completion', (
     t,
   ) async {

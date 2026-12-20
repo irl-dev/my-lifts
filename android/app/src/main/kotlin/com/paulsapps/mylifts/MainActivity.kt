@@ -1,4 +1,4 @@
-package com.example.my_lifts
+package com.paulsapps.mylifts
 
 import android.media.RingtoneManager
 import android.view.WindowManager

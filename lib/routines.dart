@@ -15,13 +15,41 @@ class RoutinesPage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Routines',
-            style: TextStyle(
-              fontSize: 36,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.5,
-            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Routines',
+                  style: TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.5,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Privacy policy',
+                icon: const Icon(Icons.privacy_tip_outlined),
+                onPressed: () async {
+                  final policy = await DefaultAssetBundle.of(context)
+                      .loadString('assets/privacy.txt');
+                  if (!context.mounted) return;
+                  showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      scrollable: true,
+                      content: SelectableText(policy),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 18),
           Expanded(

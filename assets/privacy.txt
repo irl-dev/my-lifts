@@ -1,0 +1,21 @@
+My Lifts privacy policy
+
+IrlDev · 20 December 2026
+
+What the app stores
+
+My Lifts saves your routines, custom exercises, weights, reps, workout times, completed sessions, optional bodyweight entries and settings in private app storage on your device. It uses these records to show your history and weight chart, time workouts and calculate your next training targets.
+
+Who can access your data
+
+My Lifts works offline without an account. It does not send your records to IrlDev or third parties. It has no advertising or analytics services. It does not read data from Health Connect. The Android release excludes its workout file from Android backup and device transfer.
+
+How long records are kept
+
+Records remain on your device until you remove them or clear the app's storage. You can delete completed workouts in History and individual weigh-ins in Weight. Clearing history leaves routines, progression and weigh-ins in place. To erase all local data, clear My Lifts storage in Android settings or uninstall the app. IrlDev cannot recover deleted records.
+
+Support and privacy questions
+
+Email irldev@outlook.com. If you contact us, we receive your email address and whatever you include in your message. We use this information to handle your request and retain it only as long as needed to resolve it or meet legal obligations. Please avoid including personal health details.
+
+My Lifts is a fitness log. It is not a medical device and does not diagnose, treat, cure or prevent medical conditions. Consult a qualified healthcare professional for medical advice.
