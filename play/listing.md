@@ -1,4 +1,4 @@
-# My Lifts
+# My Lifts: Workout Tracker
 
 ## Short description
 
